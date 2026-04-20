@@ -794,30 +794,34 @@ class Config(_Config):
         
         for key in CRITICAL_CONFIG_KEYS:
             value = getattr(self, key, None)
-            if value is not None and value != _DEFAULT_SETTINGS.get(key):
+            source = self.get_config_source(key)
+            if value is not None and source != "defaults":
                 summary[key] = {
                     "value": value,
-                    "source": self.get_config_source(key),
+                    "source": source,
                     "default": _DEFAULT_SETTINGS.get(key)
                 }
         
         for key in KNOWN_SECTION_KEYS:
             value = getattr(self, key, None)
-            if value and value != _DEFAULT_SETTINGS.get(key, frozenset()):
+            source = self.get_config_source(key)
+            if value and source != "defaults":
                 summary[key] = {
                     "value": value,
-                    "source": self.get_config_source(key),
+                    "source": source,
                     "default": _DEFAULT_SETTINGS.get(key, frozenset())
                 }
         
         for key, value in self.known_other.items():
             if value:
                 full_key = f"known_{key}"
-                summary[full_key] = {
-                    "value": value,
-                    "source": self.get_config_source(full_key),
-                    "default": frozenset()
-                }
+                source = self.get_config_source(full_key)
+                if source != "defaults":
+                    summary[full_key] = {
+                        "value": value,
+                        "source": source,
+                        "default": frozenset()
+                    }
         
         return summary
 
