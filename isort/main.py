@@ -900,6 +900,77 @@ def _preconvert(item: Any) -> str | list[Any]:
     raise TypeError(f"Unserializable object {item} of type {type(item)}")
 
 
+def _show_config_with_sources(config: Config) -> None:
+    """Shows the config with source information for each setting.
+    
+    This maintains backward compatibility while adding source information:
+    1. The output is still valid JSON that can be parsed with json.loads()
+    2. A '_config_sources' field is added that maps each config key to its source
+    3. In verbose mode, a human-readable summary is also printed
+    """
+    if config.verbose:
+        print("=" * 70)
+        print("isort Configuration")
+        print("=" * 70)
+        print("\n" + config.format_config_source_summary())
+        print("\n" + "=" * 70)
+        print("Full Configuration (JSON)")
+        print("=" * 70)
+    
+    config_dict = config.__dict__.copy()
+    
+    json_output = {}
+    effective_sources = config.get_effective_config_sources()
+    config_sources = {}
+    
+    for key, value in sorted(config_dict.items()):
+        if key.startswith("_"):
+            continue
+        try:
+            json_value = _preconvert(value)
+            json_output[key] = json_value
+            config_sources[key] = effective_sources.get(key, "defaults")
+        except TypeError:
+            pass
+    
+    json_output["_config_sources"] = config_sources
+    
+    print(json.dumps(json_output, indent=4, separators=(",", ": ")))
+
+
+def _print_config_summary_if_needed(config: Config, check: bool = False, has_errors: bool = False) -> None:
+    """Prints config summary when needed for debugging.
+    
+    Args:
+        config: The Config object
+        check: Whether we're in check mode
+        has_errors: Whether errors were found (for check mode)
+    """
+    if config.verbose:
+        print("\n" + config.format_config_source_summary())
+        print()
+    elif check and has_errors:
+        print("\n" + "=" * 60)
+        print("Configuration Used for This Check")
+        print("=" * 60)
+        critical_summary = config.get_critical_config_summary()
+        if critical_summary:
+            print("\nCritical Settings:")
+            for key, info in sorted(critical_summary.items()):
+                value_str = str(info["value"])
+                if len(value_str) > 40:
+                    value_str = value_str[:37] + "..."
+                print(f"  {key}: {value_str} (from {info['source']})")
+        else:
+            print("\nUsing default configuration.")
+        
+        print("\nConfig Sources:")
+        for i, source in enumerate(config.sources):
+            source_name = source.get("source", "unknown")
+            print(f"  {i+1}. {source_name}")
+        print("=" * 60 + "\n")
+
+
 def identify_imports_main(
     argv: Sequence[str] | None = None, stdin: TextIOWrapper | None = None
 ) -> None:
@@ -1053,7 +1124,7 @@ def main(argv: Sequence[str] | None = None, stdin: TextIOWrapper | None = None) 
 
     config = Config(**config_dict)
     if show_config:
-        print(json.dumps(config.__dict__, indent=4, separators=(",", ": "), default=_preconvert))
+        _show_config_with_sources(config)
         return
     if file_names == ["-"]:
         file_path = Path(stream_filename) if stream_filename else None
@@ -1120,6 +1191,7 @@ def main(argv: Sequence[str] | None = None, stdin: TextIOWrapper | None = None) 
         num_invalid_encoding = 0
         if config.verbose:
             print(ASCII_ART)
+            _print_config_summary_if_needed(config)
 
         if jobs:
             import multiprocessing.pool  # noqa: PLC0415
@@ -1208,6 +1280,7 @@ def main(argv: Sequence[str] | None = None, stdin: TextIOWrapper | None = None) 
             no_valid_encodings = True
 
     if wrong_sorted_files:
+        _print_config_summary_if_needed(config, check=True, has_errors=True)
         sys.exit(1)
 
     if all_attempt_broken:

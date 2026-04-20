@@ -108,6 +108,56 @@ KNOWN_SECTION_MAPPING: dict[str, str] = {
 
 RUNTIME_SOURCE = "runtime"
 
+CRITICAL_CONFIG_KEYS: tuple[str, ...] = (
+    "sections",
+    "multi_line_output",
+    "line_length",
+    "wrap_length",
+    "from_first",
+    "force_alphabetical_sort",
+    "force_alphabetical_sort_within_sections",
+    "force_sort_within_sections",
+    "order_by_type",
+    "combine_as_imports",
+    "combine_star",
+    "profile",
+    "default_section",
+    "no_sections",
+    "only_sections",
+    "length_sort",
+    "length_sort_straight",
+    "reverse_sort",
+    "reverse_relative",
+    "group_by_package",
+    "single_line_exclusions",
+    "forced_separate",
+    "indent",
+    "line_ending",
+    "lines_before_imports",
+    "lines_after_imports",
+    "lines_between_types",
+    "lines_between_sections",
+    "include_trailing_comma",
+    "use_parentheses",
+    "force_grid_wrap",
+    "force_single_line",
+    "balanced_wrapping",
+    "split_on_trailing_comma",
+    "case_sensitive",
+    "honor_case_in_force_sorted_sections",
+    "sort_relative_in_force_sorted_sections",
+    "py_version",
+)
+
+KNOWN_SECTION_KEYS: tuple[str, ...] = (
+    "known_standard_library",
+    "known_third_party",
+    "known_first_party",
+    "known_local_folder",
+    "known_future_library",
+    "extra_standard_library",
+)
+
 _STR_BOOLEAN_MAPPING = {
     "y": True,
     "yes": True,
@@ -705,6 +755,111 @@ class Config(_Config):
             patterns = [pattern]
 
         return patterns
+
+    def get_config_source(self, key: str) -> str:
+        """Returns the source of a given config key.
+        
+        The source can be:
+        - "defaults" - from isort's default settings
+        - A file path - from a config file (e.g., pyproject.toml, .isort.cfg)
+        - "<profile_name> profile" - from a profile
+        - "runtime" - from command-line arguments or runtime overrides
+        """
+        for source in reversed(self.sources):
+            if key in source:
+                return source.get("source", "unknown")
+        return "defaults"
+
+    def get_effective_config_sources(self) -> dict[str, str]:
+        """Returns a dictionary mapping each effective config key to its source.
+        
+        This includes only keys that are actually used and their final source.
+        """
+        effective_sources: dict[str, str] = {}
+        
+        for source in self.sources:
+            source_name = source.get("source", "unknown")
+            for key in source:
+                if key in _DEFAULT_SETTINGS or key in KNOWN_SECTION_KEYS or key.startswith("known_"):
+                    effective_sources[key] = source_name
+        
+        return effective_sources
+
+    def get_critical_config_summary(self) -> dict[str, dict[str, Any]]:
+        """Returns a summary of critical configuration settings with their sources.
+        
+        This is useful for debugging import sorting issues.
+        """
+        summary: dict[str, dict[str, Any]] = {}
+        
+        for key in CRITICAL_CONFIG_KEYS:
+            value = getattr(self, key, None)
+            if value is not None and value != _DEFAULT_SETTINGS.get(key):
+                summary[key] = {
+                    "value": value,
+                    "source": self.get_config_source(key),
+                    "default": _DEFAULT_SETTINGS.get(key)
+                }
+        
+        for key in KNOWN_SECTION_KEYS:
+            value = getattr(self, key, None)
+            if value and value != _DEFAULT_SETTINGS.get(key, frozenset()):
+                summary[key] = {
+                    "value": value,
+                    "source": self.get_config_source(key),
+                    "default": _DEFAULT_SETTINGS.get(key, frozenset())
+                }
+        
+        for key, value in self.known_other.items():
+            if value:
+                full_key = f"known_{key}"
+                summary[full_key] = {
+                    "value": value,
+                    "source": self.get_config_source(full_key),
+                    "default": frozenset()
+                }
+        
+        return summary
+
+    def format_config_source_summary(self, include_all: bool = False) -> str:
+        """Formats a human-readable summary of config sources.
+        
+        Args:
+            include_all: If True, includes all config sources. If False, only includes
+                         non-default sources.
+        """
+        lines: list[str] = []
+        lines.append("=" * 60)
+        lines.append("isort Configuration Source Summary")
+        lines.append("=" * 60)
+        
+        lines.append("\nConfiguration sources (applied in order):")
+        lines.append("-" * 40)
+        for i, source in enumerate(self.sources):
+            source_name = source.get("source", "unknown")
+            lines.append(f"  {i+1}. {source_name}")
+        
+        critical_summary = self.get_critical_config_summary()
+        if critical_summary:
+            lines.append("\nCritical Configuration Settings (non-default):")
+            lines.append("-" * 40)
+            for key, info in sorted(critical_summary.items()):
+                value_str = str(info["value"])
+                if len(value_str) > 50:
+                    value_str = value_str[:47] + "..."
+                lines.append(f"  {key}:")
+                lines.append(f"    Value: {value_str}")
+                lines.append(f"    Source: {info['source']}")
+                if info.get("default") is not None and info["default"] != info["value"]:
+                    default_str = str(info["default"])
+                    if len(default_str) > 50:
+                        default_str = default_str[:47] + "..."
+                    lines.append(f"    Default: {default_str}")
+        else:
+            lines.append("\nAll configuration settings are using defaults.")
+        
+        lines.append("\n" + "=" * 60)
+        return "\n".join(lines)
 
 
 def _get_str_to_type_converter(setting_name: str) -> Callable[[str], Any] | type[Any]:
