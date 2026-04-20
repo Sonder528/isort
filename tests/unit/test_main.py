@@ -1404,7 +1404,7 @@ from_first = true
         assert config["line_length"] == 120
         assert config["from_first"] is True
         assert config["_config_sources"]["line_length"] != "defaults"
-        assert "source" in config["_config_sources"].get("line_length", "")
+        assert ".isort.cfg" in config["_config_sources"]["line_length"]
 
     def test_show_config_with_verbose_shows_human_readable_summary(self, capsys, tmpdir):
         """Test that --show-config with --verbose shows human-readable summary."""
