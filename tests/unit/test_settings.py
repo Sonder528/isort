@@ -291,3 +291,103 @@ something = nothing
 
     config_info_4 = config_trie.search(str(tmpdir / "file4.py"))
     assert config_info_4[0] == "default"
+
+
+class TestConfigSourceTracking:
+    """Tests for the config source tracking functionality."""
+
+    def test_get_config_source_defaults(self):
+        """Test that default values have 'defaults' as source."""
+        config = Config()
+        assert config.get_config_source("line_length") == "defaults"
+        assert config.get_config_source("multi_line_output") == "defaults"
+        assert config.get_config_source("sections") == "defaults"
+
+    def test_get_config_source_runtime(self):
+        """Test that runtime overrides have 'runtime' as source."""
+        config = Config(line_length=100, from_first=True)
+        assert config.get_config_source("line_length") == "runtime"
+        assert config.get_config_source("from_first") == "runtime"
+        assert config.get_config_source("multi_line_output") == "defaults"
+
+    def test_get_config_source_from_file(self, tmpdir):
+        """Test that config values from file have file path as source."""
+        config_file = tmpdir.join(".isort.cfg")
+        config_file.write_text(
+            """
+[settings]
+line_length = 120
+from_first = true
+""",
+            "utf8",
+        )
+
+        config = Config(settings_path=str(tmpdir))
+        source = config.get_config_source("line_length")
+        assert str(tmpdir) in source
+        assert ".isort.cfg" in source
+
+        source_from_first = config.get_config_source("from_first")
+        assert str(tmpdir) in source_from_first
+
+    def test_get_effective_config_sources(self):
+        """Test that get_effective_config_sources returns correct sources."""
+        config = Config(line_length=100, from_first=True)
+        sources = config.get_effective_config_sources()
+
+        assert sources["line_length"] == "runtime"
+        assert sources["from_first"] == "runtime"
+
+    def test_get_critical_config_summary_empty(self):
+        """Test that critical config summary is empty when using defaults."""
+        config = Config()
+        summary = config.get_critical_config_summary()
+        assert summary == {}
+
+    def test_get_critical_config_summary_with_overrides(self):
+        """Test that critical config summary includes non-default values."""
+        config = Config(line_length=100, from_first=True, profile="black")
+        summary = config.get_critical_config_summary()
+
+        assert "line_length" in summary
+        assert summary["line_length"]["value"] == 100
+        assert summary["line_length"]["source"] == "runtime"
+        assert summary["line_length"]["default"] == 79
+
+        assert "from_first" in summary
+        assert summary["from_first"]["value"] is True
+
+    def test_get_critical_config_summary_with_known_sections(self):
+        """Test that critical config summary includes known section overrides."""
+        config = Config(
+            known_third_party=["requests", "flask"],
+            known_first_party=["myapp"],
+        )
+        summary = config.get_critical_config_summary()
+
+        assert "known_third_party" in summary
+        assert summary["known_third_party"]["value"] == frozenset(["requests", "flask"])
+
+        assert "known_first_party" in summary
+        assert summary["known_first_party"]["value"] == frozenset(["myapp"])
+
+    def test_format_config_source_summary_defaults(self):
+        """Test that format_config_source_summary works with defaults."""
+        config = Config()
+        summary = config.format_config_source_summary()
+
+        assert "isort Configuration Source Summary" in summary
+        assert "Configuration sources" in summary
+        assert "All configuration settings are using defaults" in summary
+        assert "defaults" in summary
+
+    def test_format_config_source_summary_with_overrides(self):
+        """Test that format_config_source_summary includes non-default values."""
+        config = Config(line_length=100, from_first=True)
+        summary = config.format_config_source_summary()
+
+        assert "Critical Configuration Settings" in summary
+        assert "line_length" in summary
+        assert "100" in summary
+        assert "from_first" in summary
+        assert "runtime" in summary

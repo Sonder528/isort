@@ -1379,3 +1379,121 @@ def test_cli_src_path_glob_pattern(tmpdir, capsys, monkeypatch):
 
     assert str(service_a_src) in src_paths
     assert str(service_b_src) in src_paths
+
+
+class TestConfigSourceDisplay:
+    """Tests for the config source display functionality in CLI."""
+
+    def test_show_config_includes_source_information(self, capsys, tmpdir):
+        """Test that --show-config includes source information in _config_sources field."""
+        config_file = tmpdir.join(".isort.cfg")
+        config_file.write_text(
+            """
+[settings]
+line_length = 120
+from_first = true
+""",
+            "utf8",
+        )
+
+        main.main([str(tmpdir), "--settings-path", str(tmpdir), "--show-config"])
+        out, _ = capsys.readouterr()
+
+        config = json.loads(out)
+        assert "_config_sources" in config
+        assert config["line_length"] == 120
+        assert config["from_first"] is True
+        assert config["_config_sources"]["line_length"] != "defaults"
+        assert "source" in config["_config_sources"].get("line_length", "")
+
+    def test_show_config_with_verbose_shows_human_readable_summary(self, capsys, tmpdir):
+        """Test that --show-config with --verbose shows human-readable summary."""
+        config_file = tmpdir.join(".isort.cfg")
+        config_file.write_text(
+            """
+[settings]
+line_length = 120
+from_first = true
+""",
+            "utf8",
+        )
+
+        main.main([str(tmpdir), "--settings-path", str(tmpdir), "--show-config", "--verbose"])
+        out, _ = capsys.readouterr()
+
+        assert "isort Configuration Source Summary" in out
+        assert "Critical Configuration Settings" in out
+        assert "line_length" in out
+        assert "120" in out
+        assert "from_first" in out
+        assert "_config_sources" in out
+
+    def test_verbose_mode_shows_config_summary(self, capsys, tmpdir):
+        """Test that verbose mode shows config summary before processing."""
+        test_file = tmpdir.join("test.py")
+        test_file.write_text("import os\nimport sys\n", "utf-8")
+
+        main.main([str(test_file), "--verbose", "--line-length", "100", "--from-first"])
+        out, _ = capsys.readouterr()
+
+        assert "isort Configuration Source Summary" in out
+        assert "Configuration sources" in out
+        assert "Critical Configuration Settings" in out
+        assert "line_length" in out
+        assert "100" in out
+        assert "from_first" in out
+        assert "runtime" in out
+
+    def test_check_mode_with_errors_shows_config_summary(self, capsys, tmpdir):
+        """Test that check mode with errors shows config summary."""
+        test_file = tmpdir.join("test.py")
+        test_file.write_text("import sys\nimport os\n", "utf-8")
+
+        with pytest.raises(SystemExit):
+            main.main([str(test_file), "--check", "--line-length", "100", "--from-first"])
+        out, err = capsys.readouterr()
+
+        combined_output = out + err
+        assert "Configuration Used for This Check" in combined_output
+        assert "Critical Settings" in combined_output or "Critical Configuration" in combined_output
+        assert "Config Sources" in combined_output
+        assert "line_length" in combined_output or "line-length" in combined_output
+
+    def test_check_mode_without_errors_does_not_show_summary(self, capsys, tmpdir):
+        """Test that check mode without errors does not show config summary."""
+        test_file = tmpdir.join("test.py")
+        test_file.write_text("import os\nimport sys\n", "utf-8")
+
+        main.main([str(test_file), "--check", "--line-length", "100"])
+        out, err = capsys.readouterr()
+
+        combined_output = out + err
+        assert "Configuration Used for This Check" not in combined_output
+        assert "Config Sources" not in combined_output
+
+    def test_verbose_mode_with_default_config(self, capsys, tmpdir):
+        """Test that verbose mode with default config shows appropriate message."""
+        test_file = tmpdir.join("test.py")
+        test_file.write_text("import os\nimport sys\n", "utf-8")
+
+        main.main([str(test_file), "--verbose"])
+        out, _ = capsys.readouterr()
+
+        assert "isort Configuration Source Summary" in out
+        assert "All configuration settings are using defaults" in out or "default" in out.lower()
+
+    def test_show_config_with_profile(self, capsys, tmpdir):
+        """Test that --show-config correctly shows profile source in _config_sources."""
+        main.main([str(tmpdir), "--profile", "black", "--show-config"])
+        out, _ = capsys.readouterr()
+
+        config = json.loads(out)
+        assert "_config_sources" in config
+        assert config["profile"] == "black"
+        assert "black profile" in config["_config_sources"].get("profile", "")
+
+    def test_preconvert_unchanged(self):
+        """Test that _preconvert function still works correctly."""
+        assert main._preconvert(frozenset([1, 1, 2])) == [1, 2]
+        assert main._preconvert(WrapModes.GRID) == "GRID"
+        assert main._preconvert(main._preconvert) == "_preconvert"
