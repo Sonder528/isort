@@ -370,6 +370,8 @@ class Config(_Config):
                 CONFIG_SECTIONS.get(os.path.basename(settings_file), FALLBACK_CONFIG_SECTIONS),
             )
             project_root = os.path.dirname(settings_file)
+            if config_settings:
+                config_settings["source"] = settings_file
             if not config_settings and not quiet:
                 warn(
                     f"A custom settings file was specified: {settings_file} but no configuration "
@@ -911,6 +913,7 @@ def _find_config(path: str) -> tuple[str, dict[str, Any]]:
                     )
                     config_data = {}
                 if config_data:
+                    config_data["source"] = potential_config_file
                     return (current_directory, config_data)
 
         for stop_dir in STOP_CONFIG_SEARCH_ON_DIRS:
