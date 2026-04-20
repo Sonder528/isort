@@ -938,53 +938,37 @@ def _show_config_with_sources(config: Config) -> None:
     print(json.dumps(json_output, indent=4, separators=(",", ": ")))
 
 
-def _print_config_summary_if_needed(config: Config, check: bool = False, has_errors: bool = False, already_verbose: bool = False) -> None:
+def _print_config_summary_if_needed(config: Config, check: bool = False, has_errors: bool = False) -> None:
     """Prints config summary when needed for debugging.
     
     Args:
         config: The Config object
         check: Whether we're in check mode
         has_errors: Whether errors were found (for check mode)
-        already_verbose: Whether verbose output was already printed before processing
     """
-    if check and has_errors:
-        if already_verbose and config.verbose:
-            print("\n" + "=" * 60)
-            print("Key Configuration Settings (for debugging)")
-            print("=" * 60)
-            critical_summary = config.get_critical_config_summary()
-            if critical_summary:
-                for key, info in sorted(critical_summary.items()):
-                    value_str = str(info["value"])
-                    if len(value_str) > 50:
-                        value_str = value_str[:47] + "..."
-                    print(f"  {key}: {value_str}")
-            else:
-                print("  Using default configuration.")
-            print("=" * 60 + "\n")
-        else:
-            print("\n" + "=" * 60)
-            print("Configuration Used for This Check")
-            print("=" * 60)
-            critical_summary = config.get_critical_config_summary()
-            if critical_summary:
-                print("\nCritical Settings:")
-                for key, info in sorted(critical_summary.items()):
-                    value_str = str(info["value"])
-                    if len(value_str) > 40:
-                        value_str = value_str[:37] + "..."
-                    print(f"  {key}: {value_str} (from {info['source']})")
-            else:
-                print("\nUsing default configuration.")
-            
-            print("\nConfig Sources:")
-            for i, source in enumerate(config.sources):
-                source_name = source.get("source", "unknown")
-                print(f"  {i+1}. {source_name}")
-            print("=" * 60 + "\n")
-    elif config.verbose and not already_verbose:
+    if config.verbose:
         print("\n" + config.format_config_source_summary())
         print()
+    elif check and has_errors:
+        print("\n" + "=" * 60)
+        print("Configuration Used for This Check")
+        print("=" * 60)
+        critical_summary = config.get_critical_config_summary()
+        if critical_summary:
+            print("\nCritical Settings:")
+            for key, info in sorted(critical_summary.items()):
+                value_str = str(info["value"])
+                if len(value_str) > 40:
+                    value_str = value_str[:37] + "..."
+                print(f"  {key}: {value_str} (from {info['source']})")
+        else:
+            print("\nUsing default configuration.")
+        
+        print("\nConfig Sources:")
+        for i, source in enumerate(config.sources):
+            source_name = source.get("source", "unknown")
+            print(f"  {i+1}. {source_name}")
+        print("=" * 60 + "\n")
 
 
 def identify_imports_main(
@@ -1147,10 +1131,6 @@ def main(argv: Sequence[str] | None = None, stdin: TextIOWrapper | None = None) 
         if show_files:
             sys.exit("Error: can't show files for streaming input.")
 
-        if config.verbose:
-            print(ASCII_ART)
-            _print_config_summary_if_needed(config)
-
         input_stream = sys.stdin if stdin is None else stdin
         if check:
             incorrectly_sorted = not api.check_stream(
@@ -1300,7 +1280,7 @@ def main(argv: Sequence[str] | None = None, stdin: TextIOWrapper | None = None) 
             no_valid_encodings = True
 
     if wrong_sorted_files:
-        _print_config_summary_if_needed(config, check=True, has_errors=True, already_verbose=config.verbose)
+        _print_config_summary_if_needed(config, check=True, has_errors=True)
         sys.exit(1)
 
     if all_attempt_broken:
